@@ -1,0 +1,12 @@
+services:
+  app:
+    build: .
+    ports:
+      # Open it as localhost: browsers only allow Bluetooth there or on https.
+      - "127.0.0.1:5173:5173"
+    environment:
+      # File changes on a Windows disk don't reach the container by themselves.
+      WATCH_POLLING: "1"
+    volumes:
+      - .:/app
+      - /app/node_modules

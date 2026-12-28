@@ -4,6 +4,7 @@ const PATHS = {
   more: "M5 12h.01M12 12h.01M19 12h.01",
   minus: "M6 12h12",
   plus: "M6 12h12M12 6v12",
+  scale: "M4 9h16v10H4zM8 5h8M12 5v4M9 14h6",
   sound: "M4 10v4h4l5 4V6L8 10zM17 9q2 3 0 6",
   mute: "M4 10v4h4l5 4V6L8 10zM17 10l4 4M21 10l-4 4",
 };

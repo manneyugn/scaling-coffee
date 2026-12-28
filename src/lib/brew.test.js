@@ -5,6 +5,8 @@ import {
   bakeScale, convertTemp, cupOf, parseNumber, parseTime, ratioOf, scaleRecipe, scaleTo,
   scaleToRatio, stepAt, UNSCALED, waterOf,
 } from "./brew.js";
+import { BAND, pourWatch, steadier } from "./steady.js";
+import { CAFFEPESO, explain, flowOf, guide, nearTarget, readWeight, upNext } from "./scale.js";
 import { fromDraft, toDraft } from "./draft.js";
 import { allRecipes, EMPTY, load, putRecipe, removeRecipe, restoreStarter, save } from "./library.js";
 
@@ -148,5 +150,128 @@ describe("saved library", () => {
     expect(load(storage)).toEqual(EMPTY);
     storage.setItem("scaling-coffee-v1", "nope");
     expect(load(storage)).toEqual(EMPTY);
+  });
+});
+
+describe("Bluetooth scale", () => {
+  const packet = (grams) => {
+    const view = new DataView(new ArrayBuffer(4));
+    view.setFloat32(0, grams, true);
+    return view;
+  };
+  it("reads weights the way CaffePeso sends them", () => {
+    // 120.5 as a little-endian float, byte by byte
+    expect(readWeight(new DataView(Uint8Array.of(0x00, 0x00, 0xf1, 0x42).buffer))).toBe(120.5);
+    expect(readWeight(packet(-3.25))).toBe(-3.25);
+    expect(readWeight(packet(NaN))).toBeNaN();
+    expect(readWeight(packet(1e9))).toBeNaN();
+    expect(readWeight(new DataView(new ArrayBuffer(2)))).toBeNaN();
+  });
+  it("sends the tare command the firmware checks for", () => {
+    expect([...CAFFEPESO.tare]).toEqual([3, 10, 1, 1]);
+  });
+  it("measures flow and never reports it as negative", () => {
+    expect(flowOf([{ t: 0, grams: 10 }, { t: 1000, grams: 16 }])).toBe(6);
+    expect(flowOf([{ t: 0, grams: 300 }, { t: 1000, grams: 0 }])).toBe(0);
+    expect(flowOf([{ t: 0, grams: 1 }])).toBe(0);
+  });
+  it("warns early enough to stop in time", () => {
+    expect(nearTarget(114, 120, 7)).toBe(true);
+    expect(nearTarget(100, 120, 7)).toBe(false);
+  });
+  it("stays quiet when you close the picker", () => {
+    expect(explain({ name: "NotFoundError" })).toBe("");
+    expect(explain({ name: "NotFoundError", notScale: true })).toContain("WeighMyBru");
+    expect(explain({ name: "SecurityError" })).toContain("Bluetooth");
+  });
+});
+
+describe("telling you what to do", () => {
+  const second = { label: "Second pour", water: 70, total: 120 };
+  const third = { label: "Third pour", water: 60, total: 180 };
+  const fourth = { label: "Fourth pour", water: 60, total: 240 };
+  const say = (grams, flow, wait = 17, step = second, next = third) => guide({ step, next, grams, flow, wait });
+
+  it("counts down the pour, then says stop, then wait", () => {
+    expect(say(50, 0).act).toBe("Pour 70 g");
+    expect(say(80, 5).act).toBe("Pour 40 g");
+    expect(say(116, 5).act).toBe("Slow down");
+    expect(say(120, 5).act).toBe("Stop pouring");
+    expect(say(120, 0).act).toBe("Wait 17 s");
+    expect(say(120, 0, 3).act).toBe("Get ready");
+  });
+  it("stays on the step and waits when far too much was poured", () => {
+    expect(say(184, 5)).toMatchObject({ act: "Stop pouring", why: "64 g more than this step needs." });
+    expect(say(184, 0)).toMatchObject({ act: "Wait 17 s", why: "64 g more than this step needs. Don't add any now." });
+    // The next pour is already in, so there is nothing to get ready for.
+    expect(say(184, 0, 3).act).toBe("Wait 3 s");
+    expect(say(184, 0, 40, third, fourth).act).toBe("Wait 40 s");
+    expect(say(184, 0, 200, second, null).act).toBe("Let it drain");
+  });
+  it("takes extra water off the next pour", () => {
+    expect(upNext(third, second, 120)).toBe("Next: pour 60 g");
+    expect(upNext(third, second, 60)).toBe("Next: pour 60 g");
+    expect(upNext(third, second, 150)).toBe("Next: pour 30 g");
+    expect(upNext(third, second, 184)).toBe("Next: no pour needed");
+    expect(upNext(third, second, null)).toBe("Next: pour 60 g");
+    expect(upNext({ label: "Swirl", water: 0 }, second, 120)).toBe("Next: Swirl");
+    expect(upNext(null, third, 180)).toBe("Finish");
+  });
+});
+
+describe("steady readings", () => {
+  // Repeatable noise, so a failure is never luck.
+  const noise = (size, seed = 7) => () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed / 2147483647 - 0.5) * 2 * size;
+  };
+  const feed = (s, from, ms, gramsAt) => {
+    const out = [];
+    for (let t = 0; t < ms; t += 50) out.push(s.push(from + t, gramsAt(t)));
+    return out;
+  };
+
+  it("holds one number through 0.4 g of wander", () => {
+    const s = steadier(), n = noise(0.4);
+    feed(s, 0, 2000, () => 250 + n());
+    const shown = feed(s, 2000, 20000, () => 250 + n());
+    expect(new Set(shown).size).toBe(1);
+    expect(Math.abs(shown[0] - 250)).toBeLessThan(0.45);
+  });
+  it("follows a pour closely and settles on the true weight", () => {
+    const s = steadier(), n = noise(0.3);
+    feed(s, 0, 1500, () => n());
+    const pour = feed(s, 1500, 10000, (t) => t * 0.005 + n());
+    pour.forEach((g, i) => expect(Math.abs(g - i * 0.25)).toBeLessThan(2));
+    const after = feed(s, 11500, 4000, () => 50 + n());
+    expect(Math.abs(after.at(-1) - 50)).toBeLessThan(0.45);
+  });
+  it("still notices a slow drip and ignores one wild reading", () => {
+    const s = steadier();
+    const drip = feed(s, 0, 20000, (t) => t * 0.0003);
+    expect(Math.abs(drip.at(-1) - 6)).toBeLessThanOrEqual(BAND + 0.3);
+    const calm = steadier();
+    feed(calm, 0, 1500, () => 100);
+    expect(calm.push(1500, 140)).toBe(100);
+  });
+
+  const watchFor = (ms, gramsAt) => {
+    const w = pourWatch();
+    for (let t = 0; t < ms; t += 50) { const seen = w.push(t, gramsAt(t)); if (seen) return { ...seen, t }; }
+    return null;
+  };
+  it("starts on a pour, counted from the first water", () => {
+    const seen = watchFor(5000, (t) => Math.max(0, (t - 1000) * 0.004));
+    expect(seen.pour).toBeGreaterThanOrEqual(1000);
+    expect(seen.pour).toBeLessThan(1400);
+    expect(seen.t).toBeLessThan(2000);
+    expect(watchFor(3000, (t) => Math.max(0, (t - 500) * 0.015)).pour).toBeLessThan(700);
+  });
+  it("does not start on wander, a bump or a cup", () => {
+    const n = noise(0.5);
+    expect(watchFor(60000, n)).toBe(null);
+    expect(watchFor(4000, (t) => (t > 1000 && t < 1300 ? 6 : 0))).toBe(null);
+    expect(watchFor(4000, (t) => (t > 1000 ? 180 : 0)).placed).toBe(true);
+    expect(watchFor(4000, (t) => (t > 1000 ? -180 : 0))).toBe(null);
   });
 });

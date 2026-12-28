@@ -9,6 +9,7 @@ import Recipe from "./components/Recipe.jsx";
 import Methods from "./components/Methods.jsx";
 import TabBar from "./components/TabBar.jsx";
 import Editor from "./components/Editor.jsx";
+import { useScale } from "./lib/useScale.js";
 import Brew from "./components/Brew.jsx";
 import { useStoredTheme } from "./components/ThemeToggle.jsx";
 
@@ -25,6 +26,7 @@ export default function App() {
   const [filter, setFilter] = useState(NO_FILTER);
   const homeScroll = useRef(0);
   useStoredTheme();
+  const scale = useScale();
 
   useEffect(() => { setSaved(save(state)); }, [state]);
   useEffect(() => {
@@ -75,7 +77,7 @@ export default function App() {
         onCancel={() => go(`r-${editing.id}`)} onSave={store} />
     );
   } else if (brewing) {
-    page = <Brew key={brewing.id} recipe={scaleRecipe(brewing, state.scales[brewing.id])} />;
+    page = <Brew key={brewing.id} recipe={scaleRecipe(brewing, state.scales[brewing.id])} scale={scale} />;
   } else if (viewing) {
     page = (
       <Recipe key={viewing.id} recipe={viewing}
@@ -94,7 +96,7 @@ export default function App() {
       onSee={(method) => { homeScroll.current = 0; setFilter({ ...NO_FILTER, method }); go(""); }} />;
   } else {
     page = (
-      <Library recipes={recipes} filter={filter} onFilter={setFilter} hiddenCount={state.hidden.length}
+      <Library recipes={recipes} scale={scale} filter={filter} onFilter={setFilter} hiddenCount={state.hidden.length}
         onCopy={startNew}
         onUnhide={() => setState((s) => ({ ...s, hidden: [] }))} />
     );
