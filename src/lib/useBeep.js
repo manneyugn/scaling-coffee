@@ -11,14 +11,14 @@ export function useBeep() {
         audio.current.resume();
       } catch { /* silent timer */ }
     },
-    beep(times) {
+    beep(times, pitch = 880) {
       const ctx = audio.current;
       if (!ctx) return;
       for (let i = 0; i < times; i++) {
         const at = ctx.currentTime + i * 0.25;
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
-        osc.frequency.value = 880;
+        osc.frequency.value = pitch;
         gain.gain.setValueAtTime(0.25, at);
         gain.gain.exponentialRampToValueAtTime(0.001, at + 0.2);
         osc.connect(gain).connect(ctx.destination);

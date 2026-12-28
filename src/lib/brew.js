@@ -124,3 +124,7 @@ export function parseTime(text) {
   if (!m) return NaN;
   return m[3] !== undefined ? Number(m[3]) : Number(m[1]) * 60 + Number(m[2]);
 }
+
+// A countdown: "14 s", or minutes when it is long.
+export const formatWait = (seconds) =>
+  seconds > 90 ? formatTime(seconds) : `${Math.max(0, Math.ceil(seconds))} s`;

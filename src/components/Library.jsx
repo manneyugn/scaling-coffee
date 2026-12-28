@@ -2,6 +2,7 @@ import { methodOf, METHODS } from "../data/methods.js";
 import Icon from "./Icon.jsx";
 import { convertTemp, cupOf, formatNumber, formatTime, ratioOf, servedAs, waterOf } from "../lib/brew.js";
 import { DripperIcon, Setup } from "./Dripper.jsx";
+import ScaleButton from "./ScaleButton.jsx";
 import Segments from "./Segments.jsx";
 import ThemeToggle from "./ThemeToggle.jsx";
 
@@ -24,7 +25,7 @@ function Card({ recipe: r }) {
   );
 }
 
-export default function Library({ recipes, filter, onFilter, hiddenCount, onCopy, onUnhide }) {
+export default function Library({ recipes, scale, filter, onFilter, hiddenCount, onCopy, onUnhide }) {
   const brewers = [...new Set(recipes.map((r) => r.brewer))];
   const brewer = brewers.includes(filter.brewer) ? filter.brewer : "";
   const { temp } = filter;
@@ -47,9 +48,12 @@ export default function Library({ recipes, filter, onFilter, hiddenCount, onCopy
         <h1>Scaling Coffee</h1>
         <ThemeToggle />
       </header>
-      <input className="search" type="search" aria-label="Search recipes" enterKeyHint="search"
-        placeholder={`Search ${recipes.length} recipes`} value={filter.search}
-        onChange={(e) => onFilter({ ...filter, search: e.target.value })} />
+      <div className="search-row">
+        <input className="search" type="search" aria-label="Search recipes" enterKeyHint="search"
+          placeholder="Search" value={filter.search}
+          onChange={(e) => onFilter({ ...filter, search: e.target.value })} />
+        <ScaleButton scale={scale} />
+      </div>
       <nav className="brewers" aria-label="Brewers">
         <button aria-pressed={!brewer} onClick={() => onFilter({ ...filter, brewer: "" })}>
           <span className="all-count">{recipes.length}</span>All

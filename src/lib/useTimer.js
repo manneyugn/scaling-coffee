@@ -38,7 +38,8 @@ export function useTimer() {
   const elapsed = banked + (running ? Math.max(0, now - startedAt) / 1000 : 0);
   return {
     elapsed, running,
-    start: () => { const t = Date.now(); setNow(t); setStartedAt(t); },
+    // `from` lets the clock count water that landed a moment ago.
+    start: (from) => { const t = Date.now(); setNow(t); setStartedAt(from ?? t); },
     pause: () => { setBanked(banked + (Date.now() - startedAt) / 1000); setStartedAt(null); },
     reset: () => { setBanked(0); setStartedAt(null); },
   };
